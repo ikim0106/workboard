@@ -113,6 +113,23 @@ class RecorderTest(StoreTestCase):
         self.assertIsNone(session["ended_at"])
         self.assertEqual(session["pid"], 5555)
 
+    def test_late_stop_still_records_the_reply(self):
+        self.event("claude", "UserPromptSubmit", "s1", prompt="work")
+        self.event("claude", "SessionEnd", "s1", reason="other")
+        self.event("claude", "Stop", "s1", last_assistant_message="Done late.")
+        reply = self.conn.execute("SELECT last_assistant_message FROM turns").fetchone()[0]
+        self.assertEqual(reply, "Done late.")
+
+    def test_session_end_backfills_the_reply_from_the_transcript(self):
+        entry = {"type": "assistant", "message": {"content": [{"type": "text", "text": "From transcript"}]}}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "t.jsonl"
+            path.write_text(json.dumps(entry) + "\n")
+            self.event("claude", "UserPromptSubmit", "s1", prompt="work")
+            self.event("claude", "SessionEnd", "s1", reason="other", transcript_path=str(path))
+        reply = self.conn.execute("SELECT last_assistant_message FROM turns").fetchone()[0]
+        self.assertEqual(reply, "From transcript")
+
     def test_unknown_events_are_ignored(self):
         self.event("claude", "PreCompact", "s1")
         self.assertIsNone(self.session())
