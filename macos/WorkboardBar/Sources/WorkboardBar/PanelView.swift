@@ -129,10 +129,9 @@ struct HeaderView: View {
     var body: some View {
         HStack(spacing: 11) {
             RoundedRectangle(cornerRadius: 9, style: .continuous)
-                .fill(LinearGradient(colors: [Theme.brandStart, Theme.brandEnd], startPoint: .topLeading, endPoint: .bottomTrailing))
+                .fill(Theme.active)
                 .frame(width: 34, height: 34)
                 .overlay(Image(systemName: "square.stack.3d.up.fill").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white))
-                .shadow(color: Theme.brandStart.opacity(0.35), radius: 6, y: 2)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Workboard").font(.system(size: 15, weight: .bold))
                 Text(store.board.dateLabel.isEmpty ? " " : store.board.dateLabel)
@@ -190,7 +189,7 @@ struct StatTile: View {
                     .font(.system(size: 10, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 20, height: 20)
-                    .background(Circle().fill(color.gradient))
+                    .background(Circle().fill(color))
                 Text("\(value)")
                     .font(.system(size: 21, weight: .bold, design: .rounded))
                     .contentTransition(.numericText())
@@ -336,7 +335,7 @@ struct EmptyBoard: View {
         VStack(spacing: 10) {
             Image(systemName: "square.stack.3d.up.slash.fill")
                 .font(.system(size: 34, weight: .semibold))
-                .foregroundStyle(LinearGradient(colors: [Theme.brandStart, Theme.brandEnd], startPoint: .top, endPoint: .bottom))
+                .foregroundStyle(.tertiary)
             Text("Nothing on the board yet").font(.system(size: 14, weight: .semibold))
             Text("Start a Claude or Codex session in Ghostty.\nIt shows up here within a few seconds.")
                 .font(.system(size: 11.5)).foregroundStyle(.secondary).multilineTextAlignment(.center)
@@ -372,7 +371,7 @@ struct FooterView: View {
                 }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 12).padding(.vertical, 6)
-                .background(Capsule().fill(LinearGradient(colors: [Theme.brandStart, Theme.brandEnd], startPoint: .leading, endPoint: .trailing)))
+                .background(Capsule().fill(Theme.active))
             }
             .buttonStyle(.plain)
         }

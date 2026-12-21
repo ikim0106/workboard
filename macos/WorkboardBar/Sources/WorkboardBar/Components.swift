@@ -231,7 +231,7 @@ struct WorkstreamCard: View {
     var body: some View {
         HStack(alignment: .top, spacing: 0) {
             RoundedRectangle(cornerRadius: 2, style: .continuous)
-                .fill(color.gradient)
+                .fill(color)
                 .frame(width: 4)
                 .padding(.vertical, 2)
             VStack(alignment: .leading, spacing: 8) {
