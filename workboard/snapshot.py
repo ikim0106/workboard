@@ -28,6 +28,45 @@ class Snapshot:
         adopt.adopt(self.conn, self.running, self.terminals)
         adopt.kick_classifier(self.conn)
         self.live = self.update_liveness()
+        self.sync_codex()
+
+    def sync_codex(self) -> None:
+        """Codex has no session registry and its hooks may not be approved yet, so read each live
+        session's state from its own log and from the spinner in its tab title."""
+        rows = self.conn.execute(
+            "SELECT * FROM sessions WHERE tool = 'codex' AND ignored = 0 AND state != ?", (db.STATE_ENDED,)
+        ).fetchall()
+        for row in rows:
+            if row["id"] not in self.live:
+                continue
+            rollout = sources.codex_rollout(row["native_id"])
+            if rollout is None:
+                continue
+            try:
+                written = rollout.stat().st_mtime
+            except OSError:
+                continue
+            # Only the tab with this exact title: the same rule that decided the session is live.
+            spinner = any(
+                macos.has_spinner(t.title)
+                for t in self.terminals or []
+                if row["terminal_title"] in macos.title_variants(t)
+            )
+            working = sources.codex_turn_open(rollout) or spinner
+            if row["state"] == db.STATE_NEEDS_INPUT and written <= row["last_event_at"]:
+                state = db.STATE_NEEDS_INPUT  # a permission prompt; the log stays quiet until it is answered
+            else:
+                state = db.STATE_WORKING if working else db.STATE_IDLE
+            last = max(row["last_event_at"] or 0, written)
+            if state != row["state"] or last != row["last_event_at"]:
+                self.conn.execute(
+                    "UPDATE sessions SET state = ?, last_event_at = ? WHERE id = ?", (state, last, row["id"])
+                )
+            if row["workstream_id"]:
+                self.conn.execute(
+                    "UPDATE workstreams SET last_activity_at = MAX(last_activity_at, ?) WHERE id = ?",
+                    (last, row["workstream_id"]),
+                )
 
     def update_liveness(self) -> set[str]:
         live = actions.mark_dead_sessions_ended(self.conn)

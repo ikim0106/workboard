@@ -44,6 +44,11 @@ def clean_title(title: str | None, folder: str | None = None) -> str | None:
     return cleaned or None
 
 
+def has_spinner(title: str | None) -> bool:
+    """Codex starts its tab title with a braille spinner while a turn runs."""
+    return bool(title) and "\u2800" <= title.lstrip()[:1] <= "\u28ff"
+
+
 def same_dir(a: str | None, b: str | None) -> bool:
     if not a or not b:
         return False

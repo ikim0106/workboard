@@ -154,6 +154,61 @@ class SnapshotTest(AgentHomes):
         self.assertNotEqual(db.get_session(self.conn, "codex:t1")["state"], db.STATE_ENDED)
 
 
+class CodexStateTest(AgentHomes):
+    def rollout(self):
+        return sources.codex_rollout("t1")
+
+    def append(self, *kinds):
+        with self.rollout().open("a") as handle:
+            for kind in kinds:
+                handle.write(json.dumps({"type": "event_msg", "payload": {"type": kind}}) + "\n")
+                handle.write(json.dumps({"type": "response_item", "payload": {"type": "message", "text": "x" * 300}}) + "\n")
+
+    def test_turn_markers_read_from_the_end(self):
+        self.codex_thread()
+        self.assertIsNone(sources.codex_turn_open(self.rollout()))
+        self.append("task_started")
+        self.assertTrue(sources.codex_turn_open(self.rollout(), chunk=64))  # markers split across chunks
+        self.append("task_complete")
+        self.assertFalse(sources.codex_turn_open(self.rollout(), chunk=64))
+        self.append("task_started", "turn_aborted")
+        self.assertFalse(sources.codex_turn_open(self.rollout(), chunk=64))
+
+    def test_spinner_only_counts_braille_prefix(self):
+        self.assertTrue(macos.has_spinner("⠹ Investigate watchdog | backend"))
+        self.assertFalse(macos.has_spinner("Investigate watchdog | backend"))
+        self.assertFalse(macos.has_spinner("✳ Claude task"))
+        self.assertFalse(macos.has_spinner(None))
+
+    def board_state(self, title):
+        with mock.patch.object(macos, "all_terminals", return_value=[Terminal("T1", title, "/src/app")]), \
+             mock.patch("workboard.adopt.kick_classifier"), \
+             mock.patch("workboard.procs.process_table", return_value={}):
+            snapshot.build(self.conn)
+        return db.get_session(self.conn, "codex:t1")["state"]
+
+    def test_codex_state_follows_log_and_tab_without_hooks(self):
+        self.codex_thread()
+        self.assertEqual(self.board_state("Audit trip validation run | app"), db.STATE_IDLE)
+        self.append("task_started")
+        self.assertEqual(self.board_state("Audit trip validation run | app"), db.STATE_WORKING)
+        self.append("task_complete")
+        self.assertEqual(self.board_state("Audit trip validation run | app"), db.STATE_IDLE)
+        self.assertEqual(self.board_state("⠙ Audit trip validation run | app"), db.STATE_WORKING)
+
+    def test_permission_prompt_holds_until_the_log_moves(self):
+        self.codex_thread()
+        self.append("task_started")
+        self.board_state("Audit trip validation run | app")
+        later = self.rollout().stat().st_mtime + 5
+        self.conn.execute(
+            "UPDATE sessions SET state = ?, last_event_at = ? WHERE id = 'codex:t1'", (db.STATE_NEEDS_INPUT, later)
+        )
+        self.assertEqual(self.board_state("Audit trip validation run | app"), db.STATE_NEEDS_INPUT)
+        os.utime(self.rollout(), (later + 5, later + 5))
+        self.assertEqual(self.board_state("Audit trip validation run | app"), db.STATE_WORKING)
+
+
 class TitleVariantsTest(unittest.TestCase):
     def test_variants_cover_cut_off_folder_suffix(self):
         terminal = Terminal("x", "Explain missing 12-14 bucket update | weekly-data-delivery-...", "/src/weekly-data-delivery-skill")
