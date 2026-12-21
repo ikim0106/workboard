@@ -9,7 +9,7 @@ enum Theme {
     static let needsYou = Color(red: 1.00, green: 0.55, blue: 0.18)
     static let working = Color(red: 0.60, green: 0.45, blue: 1.00)
     static let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
-    static let codex = Color(red: 0.25, green: 0.70, blue: 0.85)
+    static let codex = Color(red: 0.05, green: 0.05, blue: 0.05)
     static let brandStart = Color(red: 0.42, green: 0.38, blue: 1.00)
     static let brandEnd = Color(red: 0.78, green: 0.36, blue: 0.95)
 
@@ -25,7 +25,6 @@ enum Theme {
 
     static func tool(_ tool: String) -> Color { tool == "claude" ? claude : codex }
 
-    static func toolSymbol(_ tool: String) -> String { tool == "claude" ? "sparkle" : "chevron.left.forwardslash.chevron.right" }
 
     static func toolName(_ tool: String) -> String { tool == "claude" ? "Claude" : "Codex" }
 }
