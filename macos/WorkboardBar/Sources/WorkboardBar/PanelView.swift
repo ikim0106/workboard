@@ -1,29 +1,91 @@
 import SwiftUI
 
+/// Heights measured during layout, so the panel can hug its content.
+private struct ContentHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct TopHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct BottomHeightKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private extension View {
+    func measureHeight<Key: PreferenceKey>(_ key: Key.Type) -> some View where Key.Value == CGFloat {
+        background(GeometryReader { Color.clear.preference(key: key, value: $0.size.height) })
+    }
+}
+
 struct PanelView: View {
     @EnvironmentObject var store: Store
+    /// False renders everything without a scroll area (snapshots of the full board).
     var scrolls = true
+    /// Pretend the screen has this much room below the menu bar (snapshots).
+    var screenRoom: CGFloat? = nil
+
+    @State private var contentHeight: CGFloat = 0
+    @State private var topHeight: CGFloat = 0
+    @State private var bottomHeight: CGFloat = 0
+    @State private var room: CGFloat = PanelView.roomBelowMenuBar()
+
+    /// Gap kept between the panel's bottom edge and the bottom of the usable screen.
+    private static let screenMargin: CGFloat = 24
 
     var body: some View {
         VStack(spacing: 0) {
-            HeaderView()
-                .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
-            StatsRow()
-                .padding(.horizontal, 16)
-            FilterBar()
-                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
-            Divider().opacity(0.5)
+            VStack(spacing: 0) {
+                HeaderView()
+                    .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
+                StatsRow()
+                    .padding(.horizontal, 16)
+                FilterBar()
+                    .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
+                Divider().opacity(0.5)
+            }
+            .measureHeight(TopHeightKey.self)
             if scrolls {
-                ScrollView(.vertical, showsIndicators: false) { content }
-                    .frame(minHeight: 160, maxHeight: 540)
+                ScrollView(.vertical, showsIndicators: contentHeight > scrollHeight) {
+                    content.measureHeight(ContentHeightKey.self)
+                }
+                .frame(height: scrollHeight)
             } else {
                 content
             }
-            Divider().opacity(0.5)
-            FooterView()
-                .padding(.horizontal, 16).padding(.vertical, 10)
+            VStack(spacing: 0) {
+                Divider().opacity(0.5)
+                FooterView()
+                    .padding(.horizontal, 16).padding(.vertical, 10)
+            }
+            .measureHeight(BottomHeightKey.self)
         }
         .frame(width: 460)
+        .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
+        .onPreferenceChange(TopHeightKey.self) { topHeight = $0 }
+        .onPreferenceChange(BottomHeightKey.self) { bottomHeight = $0 }
+        .onAppear { room = screenRoom ?? PanelView.roomBelowMenuBar() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            room = screenRoom ?? PanelView.roomBelowMenuBar()
+        }
+    }
+
+    /// As tall as the cards need, but never taller than the screen allows; past that it scrolls.
+    private var scrollHeight: CGFloat {
+        let available = (screenRoom ?? room) - topHeight - bottomHeight - PanelView.screenMargin
+        let wanted = max(contentHeight, 120)
+        return max(120, min(wanted, available))
+    }
+
+    /// Usable height on the screen the menu bar was clicked on (excludes menu bar and Dock).
+    static func roomBelowMenuBar() -> CGFloat {
+        let mouse = NSEvent.mouseLocation
+        let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
+        return screen?.visibleFrame.height ?? 800
     }
 
     private var content: some View {
