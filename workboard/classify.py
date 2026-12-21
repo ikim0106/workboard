@@ -177,7 +177,9 @@ def apply(conn: sqlite3.Connection, session_id: str, decision: Decision) -> None
             db.assign_session(conn, session_id, decision.workstream_id, db.ASSIGN_AUTO)
             return
         if decision.action == "new" and decision.new_title:
-            ws_id = db.create_workstream(conn, decision.new_title, session["repo"], session["branch"])
+            ws_id = db.create_workstream(
+                conn, decision.new_title, session["repo"], session["branch"], at=session["last_event_at"]
+            )
             db.assign_session(conn, session_id, ws_id, db.ASSIGN_AUTO)
             return
     conn.execute(
