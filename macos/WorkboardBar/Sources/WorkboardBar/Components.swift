@@ -5,16 +5,21 @@ import SwiftUI
 struct ToolBadge: View {
     let tool: String
     var size: CGFloat = 20
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.3, style: .continuous)
-            .fill(Theme.tool(tool).gradient)
-            .frame(width: size, height: size)
+        let claude = tool == "claude"
+        let shape = RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
+        shape
+            .fill(Theme.tool(tool))
+            // Black on a dark card needs an edge to read as a badge.
+            .overlay(shape.strokeBorder(Color.white.opacity(!claude && scheme == .dark ? 0.2 : 0), lineWidth: 0.5))
             .overlay(
-                Image(systemName: Theme.toolSymbol(tool))
-                    .font(.system(size: size * 0.5, weight: .bold))
-                    .foregroundStyle(.white)
+                MarkShape(mark: claude ? BrandMarks.claude : BrandMarks.openAI)
+                    .fill(.white)
+                    .padding(size * 0.17)
             )
+            .frame(width: size, height: size)
             .help(Theme.toolName(tool))
     }
 }
