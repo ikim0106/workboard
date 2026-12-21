@@ -136,6 +136,14 @@ class Recorder:
             (session_id,),
         ).fetchone()
         if turn is None:
+            if message:
+                # An asynchronous Stop can land after SessionEnd already closed the turn.
+                self.conn.execute(
+                    "UPDATE turns SET last_assistant_message = ? WHERE id = ("
+                    " SELECT id FROM turns WHERE session_id = ? ORDER BY started_at DESC LIMIT 1)"
+                    " AND last_assistant_message IS NULL",
+                    (db.clip(message), session_id),
+                )
             return
         self.conn.execute(
             "UPDATE turns SET ended_at = ?, last_assistant_message = COALESCE(?, last_assistant_message)"
@@ -233,7 +241,16 @@ class Recorder:
         if session is None or session["ignored"]:
             return
         at = self.clock()
-        self.close_open_turn(session_id, None, at)
+        message = None
+        if tool == "claude" and payload.get("transcript_path"):
+            missing = self.conn.execute(
+                "SELECT 1 FROM turns WHERE session_id = ? AND last_assistant_message IS NULL"
+                " AND id = (SELECT id FROM turns WHERE session_id = ? ORDER BY started_at DESC LIMIT 1)",
+                (session_id, session_id),
+            ).fetchone()
+            if missing:
+                message = last_assistant_text(payload["transcript_path"])
+        self.close_open_turn(session_id, message, at)
         self.conn.execute(
             "UPDATE sessions SET state = ?, ended_at = ?, last_event_at = ? WHERE id = ?",
             (db.STATE_ENDED, at, at, session_id),
@@ -270,6 +287,10 @@ def last_assistant_text(transcript_path: str, tail_bytes: int = 512 * 1024) -> s
 
 def run_hook(tool: str, stdin_text: str) -> None:
     payload = json.loads(stdin_text) if stdin_text.strip() else {}
+    if os.environ.get("WORKBOARD_DEBUG") == "1":
+        from workboard import logs
+
+        logs.write(f"hook {tool} {payload.get('hook_event_name')} fields={sorted(payload)}")
     conn = db.connect()
     try:
         Recorder(conn).handle(tool, payload)
