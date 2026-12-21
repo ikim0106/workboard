@@ -65,13 +65,20 @@ struct PanelView: View {
             .measureHeight(BottomHeightKey.self)
         }
         .frame(width: 460)
-        .onPreferenceChange(ContentHeightKey.self) { contentHeight = $0 }
-        .onPreferenceChange(TopHeightKey.self) { topHeight = $0 }
-        .onPreferenceChange(BottomHeightKey.self) { bottomHeight = $0 }
+        // Whole points only, and only real changes: fractional differences would resize the window
+        // and make the panel bounce.
+        .onPreferenceChange(ContentHeightKey.self) { settle(&contentHeight, $0) }
+        .onPreferenceChange(TopHeightKey.self) { settle(&topHeight, $0) }
+        .onPreferenceChange(BottomHeightKey.self) { settle(&bottomHeight, $0) }
         .onAppear { room = screenRoom ?? PanelView.roomBelowMenuBar() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             room = screenRoom ?? PanelView.roomBelowMenuBar()
         }
+    }
+
+    private func settle(_ height: inout CGFloat, _ measured: CGFloat) {
+        let rounded = measured.rounded(.up)
+        if abs(rounded - height) >= 1 { height = rounded }
     }
 
     /// As tall as the cards need, but never taller than the screen allows; past that it scrolls.
@@ -132,8 +139,8 @@ struct HeaderView: View {
                     .font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             Spacer()
-            IconButton(symbol: "arrow.clockwise", help: "Refresh", spinning: store.refreshing) {
-                Task { await store.refresh() }
+            IconButton(symbol: "arrow.clockwise", help: "Refresh", spinning: store.manualRefreshing) {
+                Task { await store.refreshNow() }
             }
             Menu {
                 Button("Write today's digest") { store.digest() }
@@ -306,12 +313,17 @@ struct DoneRow: View {
             Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.done).font(.system(size: 13))
             Text(item.title).font(.system(size: 12)).strikethrough(color: .secondary).foregroundStyle(.secondary).lineLimit(1)
             Spacer()
-            if hovering {
+            // Both stay in the layout and only fade, so hovering never changes the row's size.
+            ZStack(alignment: .trailing) {
+                Text(item.doneAt, style: .time).font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                    .opacity(hovering ? 0 : 1)
                 Button("Reopen") { store.reopen(item) }
                     .buttonStyle(.plain).font(.system(size: 10.5, weight: .semibold)).foregroundStyle(Theme.active)
-            } else {
-                Text(item.doneAt, style: .time).font(.system(size: 10.5)).foregroundStyle(.tertiary)
+                    .fixedSize()
+                    .opacity(hovering ? 1 : 0)
+                    .allowsHitTesting(hovering)
             }
+            .animation(.easeOut(duration: 0.12), value: hovering)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Theme.done.opacity(hovering ? 0.1 : 0.05)))
