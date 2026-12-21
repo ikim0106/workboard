@@ -66,19 +66,28 @@ enum SnapshotRenderer {
         let store = Store(preview: board)
         if let name = value(after: "--filter"), let filter = BoardFilter(rawValue: name) { store.filter = filter }
 
-        let root = PanelView(scrolls: false)
+        // --room N: render the real scrolling panel as if the screen had N points below the menu bar.
+        let room = value(after: "--room").flatMap { Double($0) }.map { CGFloat($0) }
+        let root = PanelView(scrolls: room != nil, screenRoom: room)
             .environmentObject(store)
             .background(dark ? Color(red: 0.12, green: 0.12, blue: 0.14) : Color(red: 0.96, green: 0.96, blue: 0.97))
             .ignoresSafeArea()
             .environment(\.colorScheme, dark ? .dark : .light)
         let host = NSHostingView(rootView: root)
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        let size = host.fittingSize
+        var size = host.fittingSize
         host.frame = NSRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
         window.contentView = host
-        host.layoutSubtreeIfNeeded()
-        RunLoop.current.run(until: Date().addingTimeInterval(0.6))
+        // Measured heights arrive after the first layout; let them settle, then size to fit again,
+        // the way the menu bar window does.
+        for _ in 0..<3 {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+            size = host.fittingSize
+            window.setContentSize(size)
+            host.frame = NSRect(origin: .zero, size: size)
+        }
 
         guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { exit(1) }
         host.cacheDisplay(in: host.bounds, to: rep)
