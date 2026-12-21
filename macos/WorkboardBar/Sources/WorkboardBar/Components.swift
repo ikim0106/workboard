@@ -91,12 +91,16 @@ struct IconButton: View {
 
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 12, weight: .semibold))
-                .rotationEffect(.degrees(spinning ? 360 : 0))
-                .animation(spinning ? .linear(duration: 0.8).repeatForever(autoreverses: false) : .default, value: spinning)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(Color.primary.opacity(hovering ? 0.12 : 0.06)))
+            ZStack {
+                if spinning {
+                    // The system spinner, the same one macOS uses everywhere.
+                    ProgressView().controlSize(.small).scaleEffect(0.75)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 12, weight: .semibold))
+                }
+            }
+            .frame(width: 28, height: 28)
+            .background(Circle().fill(Color.primary.opacity(hovering ? 0.12 : 0.06)))
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -164,13 +168,21 @@ struct SessionRow: View {
                     .lineLimit(1)
                     .truncationMode(.tail)
                 Spacer(minLength: 6)
-                if hovering {
-                    Text(session.live ? "Go to tab" : "Resume")
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(Theme.active)
-                } else {
+                // Both stay in the layout and only fade, so hovering never changes the row's size.
+                ZStack(alignment: .trailing) {
                     StateBadge(state: session.state)
+                        .opacity(hovering ? 0 : 1)
+                    HStack(spacing: 3) {
+                        Text(session.live ? "Go to tab" : "Resume")
+                        Image(systemName: session.live ? "arrow.up.forward" : "arrow.clockwise")
+                            .font(.system(size: 8.5, weight: .bold))
+                    }
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(Theme.active)
+                    .fixedSize()
+                    .opacity(hovering ? 1 : 0)
                 }
+                .animation(.easeOut(duration: 0.12), value: hovering)
                 Text(Relative.short(session.lastEvent))
                     .font(.system(size: 10.5).monospacedDigit())
                     .foregroundStyle(.tertiary)

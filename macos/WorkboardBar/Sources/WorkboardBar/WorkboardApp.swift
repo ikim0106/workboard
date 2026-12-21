@@ -50,7 +50,7 @@ enum SnapshotRenderer {
             return args[index + 1]
         }
         guard let out = value(after: "--snapshot"), let json = value(after: "--json") else {
-            FileHandle.standardError.write("usage: --snapshot out.png --json board.json [--dark] [--filter name]\n".data(using: .utf8)!)
+            FileHandle.standardError.write("usage: --snapshot out.png --json board.json [--dark] [--filter name] [--room points] [--refreshing]\n".data(using: .utf8)!)
             exit(2)
         }
         let dark = args.contains("--dark")
@@ -65,6 +65,7 @@ enum SnapshotRenderer {
         }
         let store = Store(preview: board)
         if let name = value(after: "--filter"), let filter = BoardFilter(rawValue: name) { store.filter = filter }
+        if args.contains("--refreshing") { store.manualRefreshing = true }
 
         // --room N: render the real scrolling panel as if the screen had N points below the menu bar.
         let room = value(after: "--room").flatMap { Double($0) }.map { CGFloat($0) }

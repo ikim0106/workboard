@@ -8,13 +8,15 @@ final class Store: ObservableObject {
     @Published var loaded = false
     @Published var failure: String?
     @Published var updatedAt: Date?
-    @Published var refreshing = false
+    /// True only while a refresh the user asked for runs; background polls stay silent.
+    @Published var manualRefreshing = false
     @Published var filter: BoardFilter = .all
 
     private let python: String
     private let script: String
     private var timer: Timer?
     private var panelOpen = false
+    private var polling = false
     private let preview: Bool
 
     init() {
@@ -55,10 +57,21 @@ final class Store: ObservableObject {
         }
     }
 
+    /// The Refresh button: shows the spinner for at least half a second so it never flickers.
+    func refreshNow() async {
+        guard !preview, !manualRefreshing else { return }
+        manualRefreshing = true
+        let started = Date()
+        await refresh()
+        let shown = Date().timeIntervalSince(started)
+        if shown < 0.5 { try? await Task.sleep(nanoseconds: UInt64((0.5 - shown) * 1_000_000_000)) }
+        manualRefreshing = false
+    }
+
     func refresh() async {
-        guard !preview, !refreshing else { return }
-        refreshing = true
-        defer { refreshing = false }
+        guard !preview, !polling else { return }
+        polling = true
+        defer { polling = false }
         let (status, output) = await run(["json"])
         guard status == 0 else {
             failure = "The board could not be read (wb exited \(status))."
