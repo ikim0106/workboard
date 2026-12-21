@@ -163,6 +163,41 @@ def codex_prompts(path: Path) -> list[tuple[float | None, str]]:
     return prompts
 
 
+# Turn markers in a Codex log, and whether each leaves a turn running.
+CODEX_TURN_EVENTS = {"task_started": True, "task_complete": False, "turn_aborted": False}
+
+
+def codex_turn_open(path: Path, chunk: int = 256 * 1024) -> bool | None:
+    """Whether the newest turn in a Codex log is still running; None if the log has no turn yet.
+
+    Reads backwards from the end, so a long log costs only its last few hundred kilobytes.
+    """
+    markers = tuple(name.encode() for name in CODEX_TURN_EVENTS)
+    try:
+        with path.open("rb") as handle:
+            end = handle.seek(0, 2)
+            carry = b""
+            while end > 0:
+                start = max(0, end - chunk)
+                handle.seek(start)
+                lines = (handle.read(end - start) + carry).split(b"\n")
+                # The first piece may be the end of a line that starts in the previous chunk.
+                carry = lines.pop(0) if start > 0 else b""
+                for line in reversed(lines):
+                    if b"event_msg" not in line or not any(marker in line for marker in markers):
+                        continue
+                    try:
+                        kind = (json.loads(line).get("payload") or {}).get("type")
+                    except ValueError:
+                        continue
+                    if kind in CODEX_TURN_EVENTS:
+                        return CODEX_TURN_EVENTS[kind]
+                end = start
+    except OSError:
+        return None
+    return None
+
+
 def codex_is_interactive(meta: dict) -> bool:
     originator = (meta.get("originator") or "").lower()
     return "exec" not in originator
