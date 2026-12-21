@@ -5,7 +5,7 @@ from __future__ import annotations
 import shlex
 import sqlite3
 
-from workboard import classify, db, macos, procs
+from workboard import classify, db, macos, procs, sources
 
 RESUME_COMMANDS = {
     "claude": "claude --resume {id}",
@@ -97,17 +97,47 @@ def resume_command(session: sqlite3.Row) -> str:
     return RESUME_COMMANDS[session["tool"]].format(id=shlex.quote(session["native_id"]))
 
 
+def current_title(session: sqlite3.Row) -> str | None:
+    """The name the agent shows in the session's tab right now, if known."""
+    if session["tool"] == "claude":
+        for running in sources.running_claude():
+            if running.session_id == session["native_id"] and running.name:
+                return running.name
+    elif session["tool"] == "codex":
+        entry = sources.codex_thread_names().get(session["native_id"])
+        if entry:
+            return entry[0]
+    return session["terminal_title"]
+
+
+def find_terminal(session: sqlite3.Row, terminals: list[macos.Terminal]) -> macos.Terminal | None:
+    """Find a session's tab by its title, then by the remembered tab, then by a unique folder."""
+    title = current_title(session)
+    if title:
+        matches = [t for t in terminals if title in macos.title_variants(t)]
+        if len(matches) > 1:
+            matches = [t for t in matches if macos.same_dir(t.working_directory, session["cwd"])] or matches
+        if matches:
+            return matches[0]
+    if session["terminal_id"]:
+        remembered = next((t for t in terminals if t.id == session["terminal_id"]), None)
+        if remembered is not None and (not title or title in macos.title_variants(remembered)):
+            return remembered
+    same_folder = [t for t in terminals if macos.same_dir(t.working_directory, session["cwd"])]
+    return same_folder[0] if len(same_folder) == 1 else None
+
+
 def go(conn: sqlite3.Connection, session_token: str) -> str:
     """Bring a live session's tab forward, or resume an ended session in a new tab."""
     session = resolve_session(conn, session_token)
-    live = session["id"] in procs.alive([session])
+    terminals = macos.all_terminals() or []
+    terminal = find_terminal(session, terminals)
+    live = session["id"] in procs.alive([session]) or (not session["pid"] and terminal is not None)
     if live:
-        if session["terminal_id"] and macos.focus(session["terminal_id"]):
+        if terminal is not None and macos.focus(terminal.id):
+            conn.execute("UPDATE sessions SET terminal_id = ? WHERE id = ?", (terminal.id, session["id"]))
             return "focused"
-        matches = [t for t in macos.all_terminals() if macos.same_dir(t.working_directory, session["cwd"])]
-        if len(matches) == 1 and macos.focus(matches[0].id):
-            return "focused"
-        macos.notify("That session is still running, but its tab could not be identified. Type a prompt in it once to link it.")
+        macos.notify("That session is still running, but its tab could not be found.")
         return "unknown-tab"
     if macos.open_tab(session["cwd"] or str(session["worktree"] or "~"), resume_command(session)):
         return "resumed"
@@ -132,6 +162,9 @@ def capture_terminal(conn: sqlite3.Connection, session_id: str) -> bool:
     terminal = macos.focused_terminal()
     if terminal is None or not macos.same_dir(terminal.working_directory, session["cwd"]):
         return False
+    title = current_title(session)
+    if title and title not in macos.title_variants(terminal):
+        return False  # the focused tab belongs to another session in the same folder
     conn.execute(
         "UPDATE sessions SET terminal_id = ?, terminal_title = COALESCE(?, terminal_title) WHERE id = ?",
         (terminal.id, macos.clean_title(terminal.title, session["worktree"] or session["cwd"]), session_id),

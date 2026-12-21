@@ -52,6 +52,8 @@ def same_dir(a: str | None, b: str | None) -> bool:
 
 def focused_terminal() -> Terminal | None:
     """The terminal the user is typing in, if Ghostty is the frontmost app."""
+    if not ghostty_running():
+        return None
     output = osascript([
         'tell application "Ghostty"',
         "if not frontmost then return \"\"",
@@ -67,7 +69,15 @@ def focused_terminal() -> Terminal | None:
     return Terminal(id=parts[0], title=parts[1], working_directory=parts[2])
 
 
-def all_terminals() -> list[Terminal]:
+def ghostty_running() -> bool:
+    # Asking "is running" never launches the app, unlike a `tell` block.
+    return osascript(['return application "Ghostty" is running']) == "true"
+
+
+def all_terminals() -> list[Terminal] | None:
+    """Every Ghostty terminal, [] when Ghostty is not running, None when it cannot be asked."""
+    if not ghostty_running():
+        return []
     output = osascript([
         'tell application "Ghostty"',
         'set out to ""',
@@ -82,12 +92,25 @@ def all_terminals() -> list[Terminal]:
         "return out",
         "end tell",
     ])
+    if output is None:
+        return None
     terminals = []
-    for line in (output or "").splitlines():
+    for line in output.splitlines():
         parts = line.split("\t")
         if len(parts) == 3:
             terminals.append(Terminal(*parts))
     return terminals
+
+
+def title_variants(terminal: Terminal) -> set[str]:
+    """Names a tab title can stand for: cleaned, and without a trailing " | <folder>" (even a cut-off one)."""
+    variants = set()
+    cleaned = clean_title(terminal.title, terminal.working_directory)
+    if cleaned:
+        variants.add(cleaned)
+        if " | " in cleaned:
+            variants.add(cleaned.rsplit(" | ", 1)[0].strip())
+    return variants
 
 
 def focus(terminal_id: str) -> bool:
