@@ -41,6 +41,10 @@ def cmd_background(args: argparse.Namespace) -> int:
     try:
         if args.kind == "classify":
             classify.run(conn, args.session, config.load())
+        elif args.kind == "classify-pending":
+            from workboard import adopt
+
+            adopt.classify_pending(conn, config.load())
         elif args.kind == "terminal":
             actions.capture_terminal(conn, args.session)
     except Exception:
@@ -151,14 +155,17 @@ def cmd_today(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_swiftbar(args: argparse.Namespace) -> int:
-    from workboard import db, swiftbar
+def cmd_json(args: argparse.Namespace) -> int:
+    import json
+
+    from workboard import db, snapshot
 
     try:
-        print(swiftbar.render(db.connect()), end="")
+        data = snapshot.build(db.connect())
     except Exception:
-        log_error("swiftbar")
-        print("wb ! | sfimage=exclamationmark.triangle\n---\nWorkboard failed; see ~/.workboard/log | color=red")
+        log_error("json")
+        data = {"error": "Workboard could not read the board. See ~/.workboard/log/workboard.log."}
+    print(json.dumps(data, ensure_ascii=False))
     return 0
 
 
@@ -199,7 +206,7 @@ def build_parser() -> argparse.ArgumentParser:
     hook.set_defaults(func=cmd_hook)
 
     background = sub.add_parser("_bg", help=argparse.SUPPRESS)
-    background.add_argument("kind", choices=["classify", "terminal"])
+    background.add_argument("kind", choices=["classify", "classify-pending", "terminal"])
     background.add_argument("session")
     background.set_defaults(func=cmd_background)
 
@@ -245,14 +252,14 @@ def build_parser() -> argparse.ArgumentParser:
     today.add_argument("--print", action="store_true")
     today.set_defaults(func=cmd_today)
 
-    swiftbar = sub.add_parser("swiftbar", help="print the SwiftBar menu")
-    swiftbar.set_defaults(func=cmd_swiftbar)
+    board_json = sub.add_parser("json", help="print the board as JSON for the menu bar app")
+    board_json.set_defaults(func=cmd_json)
 
-    install = sub.add_parser("install", help="add hooks for Claude Code and Codex, and the menu bar plugin")
+    install = sub.add_parser("install", help="add hooks for Claude Code and Codex, and build the menu bar app")
     install.add_argument("--dry-run", action="store_true")
     install.set_defaults(func=cmd_install)
 
-    uninstall = sub.add_parser("uninstall", help="remove the hooks and the menu bar plugin")
+    uninstall = sub.add_parser("uninstall", help="remove the hooks and the menu bar app")
     uninstall.add_argument("--dry-run", action="store_true")
     uninstall.set_defaults(func=cmd_uninstall)
 
@@ -264,7 +271,7 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     ensure_path()
     args = build_parser().parse_args(argv)
-    if args.func in (cmd_hook, cmd_background, cmd_swiftbar):
+    if args.func in (cmd_hook, cmd_background, cmd_json):
         return args.func(args)
     from workboard.actions import ActionError
 

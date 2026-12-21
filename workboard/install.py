@@ -20,9 +20,10 @@ CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "PermissionRequest",
 # Stop can be cut off when the process exits. Start and end keep their order.
 CLAUDE_ASYNC_EVENTS = ("UserPromptSubmit", "Notification")
 HOOK_TIMEOUT_SECONDS = 10
-PLUGIN_NAME = "workboard.10s.sh"
+LEGACY_PLUGIN = "workboard.10s.sh"
 SWIFTBAR_DOMAIN = "com.ameba.SwiftBar"
-SWIFTBAR_APP = Path("/Applications/SwiftBar.app")
+AGENT_LABEL = "local.workboard.bar"
+BUILD_SCRIPT = paths.PACKAGE_DIR.parent / "macos" / "build-app.sh"
 
 
 def claude_settings_path() -> Path:
@@ -117,69 +118,83 @@ def update_hooks_file(
     return f"updated  {path}" + (f"  (backup: {saved})" if saved else "")
 
 
-def plugin_text() -> str:
+def app_path() -> Path:
+    return Path(os.environ.get("WORKBOARD_APP_DIR") or Path.home() / "Applications") / "Workboard.app"
+
+
+def agent_path() -> Path:
+    return Path.home() / "Library" / "LaunchAgents" / f"{AGENT_LABEL}.plist"
+
+
+def agent_plist() -> str:
+    executable = app_path() / "Contents" / "MacOS" / "Workboard"
     return (
-        "#!/bin/sh\n"
-        "# <swiftbar.title>Workboard</swiftbar.title>\n"
-        "# <swiftbar.hideRunInTerminal>true</swiftbar.hideRunInTerminal>\n"
-        "# <swiftbar.hideLastUpdated>true</swiftbar.hideLastUpdated>\n"
-        "# <swiftbar.hideDisablePlugin>true</swiftbar.hideDisablePlugin>\n"
-        f"exec {shlex.quote(sys.executable)} {shlex.quote(str(paths.WB_SCRIPT))} swiftbar\n"
+        '<?xml version="1.0" encoding="UTF-8"?>\n'
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n'
+        '<plist version="1.0">\n<dict>\n'
+        f"    <key>Label</key><string>{AGENT_LABEL}</string>\n"
+        f"    <key>ProgramArguments</key><array><string>{executable}</string></array>\n"
+        "    <key>RunAtLoad</key><true/>\n"
+        "    <key>ProcessType</key><string>Interactive</string>\n"
+        "</dict>\n</plist>\n"
     )
 
 
-def swiftbar_plugin_dir() -> Path | None:
+def launchctl(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["launchctl", *args], capture_output=True, text=True)
+
+
+def install_app(dry_run: bool) -> list[str]:
+    """Build Workboard.app, install it, and start it now and at every login."""
+    if dry_run:
+        return [f"would build and install  {app_path()}", f"would write  {agent_path()}"]
+    if shutil.which("swift") is None:
+        return ["skipped the menu bar app: the Swift toolchain (Xcode or its command line tools) is missing"]
+    domain = f"gui/{os.getuid()}"
+    launchctl("bootout", domain, str(agent_path()))
+    subprocess.run(
+        [str(BUILD_SCRIPT), sys.executable, str(app_path().parent)],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    agent_path().parent.mkdir(parents=True, exist_ok=True)
+    agent_path().write_text(agent_plist(), encoding="utf-8")
+    started = launchctl("bootstrap", domain, str(agent_path()))
+    lines = [f"installed  {app_path()}", f"wrote  {agent_path()} (starts at login)"]
+    lines.append("started the menu bar app" if started.returncode == 0 else f"could not start the app: {started.stderr.strip()}")
+    return lines
+
+
+def uninstall_app(dry_run: bool) -> list[str]:
+    lines = []
+    if agent_path().exists():
+        if not dry_run:
+            launchctl("bootout", f"gui/{os.getuid()}", str(agent_path()))
+            agent_path().unlink()
+        lines.append(("would remove  " if dry_run else "removed  ") + str(agent_path()))
+    if app_path().exists():
+        if not dry_run:
+            shutil.rmtree(app_path())
+        lines.append(("would remove  " if dry_run else "removed  ") + str(app_path()))
+    return lines
+
+
+def remove_legacy_plugin(dry_run: bool) -> list[str]:
+    """Version 0.1 drew the board with a SwiftBar plugin; take it away."""
+    plugin = paths.swiftbar_dir() / LEGACY_PLUGIN
+    if not plugin.exists():
+        return []
+    if dry_run:
+        return [f"would remove the old SwiftBar plugin  {plugin}"]
+    plugin.unlink()
     result = subprocess.run(
         ["defaults", "read", SWIFTBAR_DOMAIN, "PluginDirectory"], capture_output=True, text=True
     )
-    value = result.stdout.strip()
-    return Path(os.path.expanduser(value)) if result.returncode == 0 and value else None
-
-
-def install_plugin(dry_run: bool) -> list[str]:
-    plugin_dir = paths.swiftbar_dir()
-    plugin = plugin_dir / PLUGIN_NAME
-    lines = []
-    if dry_run:
-        lines.append(f"would write  {plugin}")
-    else:
-        plugin_dir.mkdir(parents=True, exist_ok=True)
-        plugin.write_text(plugin_text(), encoding="utf-8")
-        plugin.chmod(0o755)
-        lines.append(f"wrote  {plugin}")
-
-    configured = swiftbar_plugin_dir()
-    if configured is None:
-        if dry_run:
-            lines.append(f"would set SwiftBar plugin folder to {plugin_dir}")
-        else:
-            subprocess.run(["defaults", "write", SWIFTBAR_DOMAIN, "PluginDirectory", str(plugin_dir)], check=True)
-            lines.append(f"set SwiftBar plugin folder to {plugin_dir}")
-    elif configured.resolve() != plugin_dir.resolve():
-        link = configured / PLUGIN_NAME
-        if dry_run:
-            lines.append(f"would link  {link} -> {plugin}")
-        else:
-            configured.mkdir(parents=True, exist_ok=True)
-            if link.is_symlink() or link.exists():
-                link.unlink()
-            link.symlink_to(plugin)
-            lines.append(f"linked  {link} -> {plugin}")
-    return lines
-
-
-def uninstall_plugin(dry_run: bool) -> list[str]:
-    lines = []
-    candidates = [paths.swiftbar_dir() / PLUGIN_NAME]
-    configured = swiftbar_plugin_dir()
-    if configured is not None:
-        candidates.append(configured / PLUGIN_NAME)
-    for candidate in dict.fromkeys(candidates):
-        if candidate.is_symlink() or candidate.exists():
-            if not dry_run:
-                candidate.unlink()
-            lines.append(("would remove  " if dry_run else "removed  ") + str(candidate))
-    return lines
+    if os.path.expanduser(result.stdout.strip()) == str(paths.swiftbar_dir()):
+        subprocess.run(["defaults", "delete", SWIFTBAR_DOMAIN, "PluginDirectory"], capture_output=True)
+        subprocess.run(["osascript", "-e", 'quit app "SwiftBar"'], capture_output=True)
+    return [f"removed the old SwiftBar plugin  {plugin}"]
 
 
 def install(dry_run: bool = False) -> list[str]:
@@ -187,15 +202,15 @@ def install(dry_run: bool = False) -> list[str]:
         update_hooks_file(claude_settings_path(), CLAUDE_EVENTS, hook_command("claude"), dry_run, CLAUDE_ASYNC_EVENTS),
         update_hooks_file(codex_hooks_path(), CODEX_EVENTS, hook_command("codex"), dry_run),
     ]
-    lines += install_plugin(dry_run)
     if not dry_run:
         db.connect().close()
+    lines += remove_legacy_plugin(dry_run)
+    lines += install_app(dry_run)
     lines.append("")
     lines.append("Next steps:")
     lines.append("- Codex runs new hooks only after you approve them: open Codex and review them in /hooks.")
-    lines.append("- Claude Code sessions that are already open keep their old hooks; new sessions pick these up.")
-    if not SWIFTBAR_APP.exists():
-        lines.append("- Install SwiftBar: brew install --cask swiftbar")
+    lines.append("- Sessions that are already running are picked up from Claude Code's registry and Ghostty's tabs.")
+    lines.append("- The first time, allow Workboard to control Ghostty so it can find and focus tabs.")
     if not paths.config_path().exists():
         lines.append(f"- Configure the model endpoint in {paths.config_path()} (see config.example.toml).")
     return lines
@@ -206,7 +221,8 @@ def uninstall(dry_run: bool = False) -> list[str]:
         update_hooks_file(claude_settings_path(), CLAUDE_EVENTS, None, dry_run),
         update_hooks_file(codex_hooks_path(), CODEX_EVENTS, None, dry_run),
     ]
-    lines += uninstall_plugin(dry_run)
+    lines += remove_legacy_plugin(dry_run)
+    lines += uninstall_app(dry_run)
     lines.append(f"Data is kept in {paths.home()}; delete it yourself if you want it gone.")
     return lines
 
@@ -227,8 +243,10 @@ def doctor() -> list[tuple[bool, str]]:
 
     checks.append((hooks_present(claude_settings_path(), CLAUDE_EVENTS), f"Claude Code hooks in {claude_settings_path()}"))
     checks.append((hooks_present(codex_hooks_path(), CODEX_EVENTS), f"Codex hooks in {codex_hooks_path()} (approve them in Codex /hooks)"))
-    checks.append((SWIFTBAR_APP.exists(), "SwiftBar installed"))
-    checks.append(((paths.swiftbar_dir() / PLUGIN_NAME).exists(), "menu bar plugin written"))
+    checks.append((app_path().exists(), f"menu bar app at {app_path()}"))
+    checks.append((agent_path().exists(), "menu bar app starts at login"))
+    running = launchctl("print", f"gui/{os.getuid()}/{AGENT_LABEL}")
+    checks.append((running.returncode == 0 and "state = running" in running.stdout, "menu bar app running"))
 
     cfg = config.load()
     checks.append((cfg.llm is not None, f"model endpoint configured in {paths.config_path()}"))
