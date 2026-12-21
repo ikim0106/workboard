@@ -7,11 +7,8 @@ enum Theme {
     static let done = Color(red: 0.22, green: 0.76, blue: 0.47)
     static let dropped = Color(white: 0.55)
     static let needsYou = Color(red: 1.00, green: 0.55, blue: 0.18)
-    static let working = Color(red: 0.60, green: 0.45, blue: 1.00)
+    static let working = Color(red: 0.13, green: 0.66, blue: 0.74)
     static let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
-    static let codex = Color(red: 0.36, green: 0.42, blue: 1.0)
-    static let brandStart = Color(red: 0.42, green: 0.38, blue: 1.00)
-    static let brandEnd = Color(red: 0.78, green: 0.36, blue: 0.95)
 
     static func status(_ status: String) -> Color {
         switch status {
@@ -22,9 +19,6 @@ enum Theme {
         default: return dropped
         }
     }
-
-    static func tool(_ tool: String) -> Color { tool == "claude" ? claude : codex }
-
 
     static func toolName(_ tool: String) -> String { tool == "claude" ? "Claude" : "Codex" }
 }
