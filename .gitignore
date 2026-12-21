@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.DS_Store
+
+# Local configuration and data never belong in the repository.
+config.toml
+*.local.toml
+.env
+.env.*
+.workboard/

@@ -1,0 +1,16 @@
+[project]
+name = "workboard"
+version = "0.1.0"
+description = "A menu bar board for terminal coding-agent sessions, grouped into workstreams."
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+wb = "workboard.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["workboard"]
