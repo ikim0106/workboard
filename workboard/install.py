@@ -15,9 +15,10 @@ from workboard import config, db, paths
 
 CLAUDE_EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "Notification", "SessionEnd")
 CODEX_EVENTS = ("SessionStart", "UserPromptSubmit", "Stop", "PermissionRequest", "SessionEnd")
-# Claude Code can run these in the background so a prompt never waits on workboard.
-# Start and end stay synchronous so their order is kept.
-CLAUDE_ASYNC_EVENTS = ("UserPromptSubmit", "Stop", "Notification")
+# Claude Code runs these in the background so a prompt never waits on workboard.
+# Stop stays synchronous: it fires after the reply is shown, and a background
+# Stop can be cut off when the process exits. Start and end keep their order.
+CLAUDE_ASYNC_EVENTS = ("UserPromptSubmit", "Notification")
 HOOK_TIMEOUT_SECONDS = 10
 PLUGIN_NAME = "workboard.10s.sh"
 SWIFTBAR_DOMAIN = "com.ameba.SwiftBar"
@@ -195,7 +196,8 @@ def install(dry_run: bool = False) -> list[str]:
     lines.append("- Claude Code sessions that are already open keep their old hooks; new sessions pick these up.")
     if not SWIFTBAR_APP.exists():
         lines.append("- Install SwiftBar: brew install --cask swiftbar")
-    lines.append(f"- Configure the model endpoint in {paths.config_path()} (see config.example.toml).")
+    if not paths.config_path().exists():
+        lines.append(f"- Configure the model endpoint in {paths.config_path()} (see config.example.toml).")
     return lines
 
 
