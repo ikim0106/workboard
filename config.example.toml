@@ -1,0 +1,23 @@
+# Copy to ~/.config/workboard/config.toml (or point WORKBOARD_CONFIG at another file).
+# This file stays out of the repository; keep your real endpoint and key there.
+
+[llm]
+# Any endpoint that serves the OpenAI Responses API with strict JSON-schema output.
+base_url = "https://api.openai.com/v1"
+
+# One model for both jobs, or set classify_model and digest_model separately.
+model = "gpt-5.4-mini"
+reasoning_effort = "low"
+timeout_seconds = 30
+
+# Where the API key comes from: an environment variable, or a command that prints it.
+# Menu bar apps do not load your shell profile, so a command is often more reliable.
+api_key_env = "OPENAI_API_KEY"
+# api_key_command = "security find-generic-password -s workboard-llm -w"
+
+[terminal]
+app = "ghostty"
+
+[digest]
+# How the Today digest opens; the file path is appended.
+open_command = ["open"]
